@@ -1,0 +1,91 @@
+# Production stack for Coolify (Docker Compose build pack, compose file /docker-compose.coolify.yml).
+# Coolify supplies DB_* , JWT_SECRET, APP_ENV and APP_DEBUG and routes the domain to the frontend service.
+# The frontend serves the built Vue app and passes /api and /storage to the Laravel backend.
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-hr_management_vue2_docker}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?}
+      MYSQL_USER: ${DB_USERNAME:-hr_vue2_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 1h
+      start_period: 5m
+      start_interval: 5s
+      timeout: 20s
+      retries: 20
+
+  backend:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      APP_NAME: "HR Software"
+      APP_ENV: ${APP_ENV:-production}
+      APP_DEBUG: ${APP_DEBUG:-false}
+      APP_URL: https://hr-software.alabaganne.com
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_DATABASE: ${DB_DATABASE:-hr_management_vue2_docker}
+      DB_USERNAME: ${DB_USERNAME:-hr_vue2_user}
+      DB_PASSWORD: ${DB_PASSWORD:?}
+      JWT_SECRET: ${JWT_SECRET:?}
+      CACHE_DRIVER: file
+      SESSION_DRIVER: file
+      QUEUE_CONNECTION: sync
+    volumes:
+      - backend_uploads:/var/www/storage/app
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      target: production-stage
+    restart: unless-stopped
+    configs:
+      - source: frontend_nginx
+        target: /etc/nginx/nginx.conf
+    depends_on:
+      - backend
+
+configs:
+  frontend_nginx:
+    content: |
+      worker_processes 1;
+      events { worker_connections 1024; }
+      http {
+        include /etc/nginx/mime.types;
+        default_type application/octet-stream;
+        sendfile on;
+        keepalive_timeout 65;
+        client_max_body_size 50m;
+        server {
+          listen 80;
+          root /usr/share/nginx/html;
+          index index.html;
+          location ~ ^/(api|storage)(/|$$) {
+            proxy_pass http://backend:80;
+            proxy_set_header Host $$host;
+            proxy_set_header X-Real-IP $$remote_addr;
+            proxy_set_header X-Forwarded-For $$proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $$http_x_forwarded_proto;
+          }
+          location / {
+            try_files $$uri $$uri/ /index.html;
+          }
+        }
+      }
+
+volumes:
+  mysql_data:
+  backend_uploads:
