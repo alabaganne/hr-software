@@ -3,6 +3,9 @@ FROM php:7.4-fpm
 # Set working directory
 WORKDIR /var/www
 
+# Debian bullseye moved to archive.debian.org
+RUN printf 'deb http://archive.debian.org/debian bullseye main\ndeb http://archive.debian.org/debian-security bullseye-security main\n' > /etc/apt/sources.list
+
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
     git \
